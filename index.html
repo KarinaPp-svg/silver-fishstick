@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Animal Memory Match</title>
+  <meta name="description" content="Flip cards to find all the animal pairs. Single‑file, offline‑friendly.">
+  <style>
+    :root{
+      --bg:#0d1220; --panel:#141a2a; --muted:#9aa4b5; --text:#e9edff;
+      --accent:#7dd3fc; --accent2:#a78bfa; --good:#34d399; --bad:#fb7185;
+      --radius:18px; --card:#10162a; --win:#0f172a;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;color:var(--text);
+      background:
+        radial-gradient(1200px 700px at 20% -10%, rgba(125,211,252,.22), transparent 60%),
+        radial-gradient(900px 600px at 110% 10%, rgba(167,139,250,.18), transparent 60%),
+        linear-gradient(180deg,#0a0f1d,#0d1220);
+      background-attachment:fixed;
+    }
+    .wrap{max-width:1100px;margin:0 auto;padding:22px}
+    header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+    .title{display:flex;align-items:center;gap:10px}
+    .title h1{margin:0;font-size:clamp(24px,4vw,40px)}
+    .panel{background:var(--panel);border:1px solid rgba(255,255,255,.08);border-radius:var(--radius);padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    select,button,input[type=file]{background:#0d1324;color:var(--text);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px 12px;font:inherit}
+    button{background:linear-gradient(90deg,var(--accent),var(--accent2));border:none;cursor:pointer;box-shadow:0 10px 30px rgba(125,211,252,.25)}
+    button.ghost{background:#0d1324}
+    .stats{display:flex;gap:12px;align-items:center}
+    .badge{padding:6px 10px;border-radius:999px;background:#0d1324;border:1px solid rgba(255,255,255,.1);font-size:.95rem}
+    /* Board */
+    .board{display:grid;gap:12px;margin-top:14px}
+    .card{position:relative;aspect-ratio:1/1;border-radius:16px;perspective:1000px;cursor:pointer}
+    .card .inner{position:absolute;inset:0;border-radius:inherit;transition:transform .5s;transform-style:preserve-3d}
+    .card.flipped .inner{transform:rotateY(180deg)}
+    .face{position:absolute;inset:0;border-radius:inherit;border:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;backface-visibility:hidden}
+    .back{background:linear-gradient(140deg,#0e1528,#131a2e);font-size:2rem}
+    .front{transform:rotateY(180deg);background:var(--card);}
+    .front.emoji{font-size:2.6rem}
+    .front.img{background-size:cover;background-position:center}
+    .card.matched .inner{animation:bounce .4s ease}
+    @keyframes bounce{0%{transform:rotateY(180deg) scale(1)}60%{transform:rotateY(180deg) scale(1.08)}100%{transform:rotateY(180deg) scale(1)}}
+
+    /* Upload panel */
+    .uploader{margin-top:12px;display:none}
+    .uploader.active{display:block}
+    .drop{border:1px dashed rgba(255,255,255,.25);border-radius:16px;padding:14px;text-align:center;color:var(--muted)}
+    .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;margin-top:10px}
+    .thumbs img{width:100%;height:90px;object-fit:cover;border-radius:10px;border:1px solid rgba(255,255,255,.1)}
+
+    /* Win overlay */
+    .overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);backdrop-filter:blur(3px)}
+    .overlay.show{display:flex}
+    .modal{background:var(--win);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:22px;max-width:520px;width:min(92%,520px);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+    .muted{color:var(--muted)}
+    .footer{opacity:.8;margin-top:18px;font-size:.95rem}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title">
+        <span style="font-size:28px">🐾</span>
+        <h1>Animal Memory Match</h1>
+      </div>
+      <div class="controls panel">
+        <label>Deck:
+          <select id="deck">
+            <option value="emoji">Emoji Animals (built‑in)</option>
+            <option value="photos">Your Photos</option>
+          </select>
+        </label>
+        <label>Difficulty:
+          <select id="difficulty">
+            <option value="easy">Easy 4×4 (8 pairs)</option>
+            <option value="medium" selected>Medium 5×4 (10 pairs)</option>
+            <option value="hard">Hard 6×4 (12 pairs)</option>
+          </select>
+        </label>
+        <button id="newGame">New game</button>
+        <button id="resetBest" class="ghost">Reset best</button>
+      </div>
+    </header>
+
+    <section id="uploadPanel" class="uploader panel">
+      <div class="drop" id="drop">
+        <b>Drop animal photos here</b> or <input id="fileInput" type="file" accept="image/*" multiple> (we'll make pairs)
+        <div id="uploadHint" class="muted" style="margin-top:6px">Tip: 8–12 different images works best. We'll reuse if you add fewer.</div>
+        <div id="thumbs" class="thumbs"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="stats" id="stats">
+        <span class="badge" id="time">⏱ 0:00</span>
+        <span class="badge" id="moves">🃏 0 moves</span>
+        <span class="badge" id="found">✅ 0 / 0 pairs</span>
+        <span class="badge" id="best">⭐ Best —</span>
+      </div>
+      <div id="board" class="board" aria-label="Memory board" role="grid"></div>
+      <div class="footer muted">How to play: click two cards to flip. If they match, they stay open. Find all pairs as fast as you can!</div>
+    </section>
+  </div>
+
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>🎉 You matched all the animals!</h2>
+      <p id="summary" class="muted"></p>
+      <div style="display:flex;gap:10px;justify-content:center;margin-top:12px">
+        <button id="playAgain">Play again</button>
+        <button id="closeModal" class="ghost">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // ===== Helpers =====
+  const $ = (s)=>document.querySelector(s);
+  const $$ = (s)=>Array.from(document.querySelectorAll(s));
+  const store = {get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k)) ?? d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v))};
+  const rand = (n)=>Math.floor(Math.random()*n);
+  const shuffle = (arr)=>{ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]] } return arr };
+  const EMOJIS = ['🐶','🐱','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦉','🐴','🦄','🐢','🐙','🦋','🐞','🐝','🐳','🐬','🦈','🐊','🦒','🦓','🦘','🦔'];
+
+  const DIFF = {
+    easy:   {cols:4, rows:4, pairs:8},
+    medium: {cols:5, rows:4, pairs:10},
+    hard:   {cols:6, rows:4, pairs:12}
+  };
+
+  // ===== State =====
+  let deckType = 'emoji';
+  let diffKey = 'medium';
+  let selectedImages = []; // dataURLs
+  let cards = []; // DOM nodes
+  let first=null, second=null, locked=false;
+  let pairs=0, found=0, moves=0, started=false, t0=0, timerId=null;
+
+  const board = $('#board');
+  const timeEl = $('#time'), movesEl=$('#moves'), foundEl=$('#found'), bestEl=$('#best');
+
+  // ===== Upload handling =====
+  const uploadPanel = $('#uploadPanel');
+  const fileInput = $('#fileInput');
+  const thumbs = $('#thumbs');
+  const drop = $('#drop');
+
+  const readFiles = async (files)=>{
+    const arr = Array.from(files).slice(0, 32);
+    const data = await Promise.all(arr.map(f=>new Promise(res=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.readAsDataURL(f) })));
+    selectedImages = data;
+    renderThumbs();
+  };
+  const renderThumbs = ()=>{
+    thumbs.innerHTML='';
+    selectedImages.forEach(src=>{ const i=new Image(); i.src=src; thumbs.appendChild(i) });
+  };
+  fileInput?.addEventListener('change', e=> readFiles(e.target.files));
+  ;['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev, e=>{e.preventDefault(); drop.style.borderColor='rgba(125,211,252,.8)'}));
+  ;['dragleave','drop'].forEach(ev=>drop.addEventListener(ev, e=>{e.preventDefault(); drop.style.borderColor='rgba(255,255,255,.25)'}));
+  drop.addEventListener('drop', e=>{ e.preventDefault(); if(e.dataTransfer?.files?.length) readFiles(e.dataTransfer.files) });
+
+  // ===== Deck builders =====
+  function buildEmojiPairs(n){
+    const picks = shuffle(EMOJIS.slice()).slice(0,n);
+    return picks.map((emo,i)=>({ kind:'emoji', value:emo, id:`p${i}` }));
+  }
+  function buildPhotoPairs(n){
+    if(!selectedImages.length){ alert('Add some photos first (8–12 works great)'); return null }
+    const pool=[]; let idx=0; while(pool.length<n){ pool.push(selectedImages[idx % selectedImages.length]); idx++ }
+    return pool.map((src,i)=>({ kind:'img', value:src, id:`p${i}` }));
+  }
+
+  // ===== Game control =====
+  function newGame(){
+    const {cols, rows, pairs:need} = DIFF[diffKey];
+    board.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
+    // Build pairs
+    let base;
+    if(deckType==='emoji') base = buildEmojiPairs(need);
+    else base = buildPhotoPairs(need);
+    if(!base) return; // missing photos
+    // Duplicate + shuffle into cards
+    const items = shuffle(base.concat(base).map((p,idx)=>({ ...p, key: p.id+"_"+idx })));
+
+    // Reset state
+    board.innerHTML='';
+    cards=[]; first=second=null; locked=false; moves=0; started=false; found=0; pairs=need; updateStats(); stopTimer();
+
+    // Render
+    items.forEach(item=>{
+      const el = document.createElement('button');
+      el.className='card'; el.setAttribute('aria-label','card'); el.setAttribute('data-id', item.id);
+      el.innerHTML = `<div class="inner">
+        <div class="face back">🐾</div>
+        <div class="face front ${item.kind==='emoji'?'emoji':'img'}"></div>
+      </div>`;
+      const front = el.querySelector('.front');
+      if(item.kind==='emoji') front.textContent = item.value;
+      else front.style.backgroundImage = `url(${item.value})`;
+
+      el.addEventListener('click', ()=>onFlip(el, item));
+      board.appendChild(el); cards.push(el);
+    });
+  }
+
+  function onFlip(el, item){
+    if(locked) return;
+    if(el.classList.contains('flipped')) return;
+    if(!started){ started=true; startTimer() }
+
+    el.classList.add('flipped');
+    if(!first){ first = {el, id:item.id}; return }
+    second = {el, id:item.id};
+    moves++; updateStats();
+
+    if(first.id===second.id){ // match
+      first.el.classList.add('matched');
+      second.el.classList.add('matched');
+      first = second = null; found++; updateStats();
+      if(found===pairs) win();
+    } else {
+      locked = true;
+      setTimeout(()=>{
+        first.el.classList.remove('flipped');
+        second.el.classList.remove('flipped');
+        first = second = null; locked=false;
+      }, 700);
+    }
+  }
+
+  // ===== Timer & Stats =====
+  function startTimer(){ t0 = Date.now(); timerId = setInterval(()=>{ const s = Math.floor((Date.now()-t0)/1000); timeEl.textContent = `⏱ ${fmt(s)}` }, 250) }
+  function stopTimer(){ if(timerId){ clearInterval(timerId); timerId=null } timeEl.textContent = '⏱ 0:00' }
+  function fmt(s){ const m = Math.floor(s/60), r=s%60; return `${m}:${r.toString().padStart(2,'0')}` }
+  function updateStats(){ movesEl.textContent = `🃏 ${moves} move${moves===1?'':'s'}`; foundEl.textContent = `✅ ${found} / ${pairs} pairs`; bestEl.textContent = `⭐ Best ${getBestLabel()}` }
+
+  function win(){
+    const secs = Math.floor((Date.now()-t0)/1000);
+    const label = `${fmt(secs)} • ${moves} move${moves===1?'':'s'}`;
+    saveBest(secs, moves);
+    $('#summary').textContent = `Time ${fmt(secs)} and ${moves} moves. ${getBestLabel()}`;
+    $('#overlay').classList.add('show');
+  }
+
+  const bestKey = ()=>`mem_best_${diffKey}_${deckType}`;
+  function saveBest(secs, mv){
+    const cur = store.get(bestKey(), null);
+    if(!cur || secs < cur.secs || (secs===cur.secs && mv < cur.moves)){
+      store.set(bestKey(), {secs, moves: mv});
+    }
+  }
+  function getBestLabel(){
+    const b = store.get(bestKey(), null);
+    if(!b) return '—';
+    return `— ${fmt(b.secs)} / ${b.moves} moves`;
+  }
+
+  // ===== UI wires =====
+  $('#deck').addEventListener('change', (e)=>{
+    deckType = e.target.value;
+    uploadPanel.classList.toggle('active', deckType==='photos');
+  });
+  $('#difficulty').addEventListener('change', (e)=>{ diffKey = e.target.value; newGame() });
+  $('#newGame').addEventListener('click', newGame);
+  $('#resetBest').addEventListener('click', ()=>{ store.set(bestKey(), null); updateStats() });
+  $('#playAgain').addEventListener('click', ()=>{ $('#overlay').classList.remove('show'); newGame() });
+  $('#closeModal').addEventListener('click', ()=>$('#overlay').classList.remove('show'));
+
+  // First render
+  newGame();
+  </script>
+</body>
+</html>
